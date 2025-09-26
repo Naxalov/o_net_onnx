@@ -2,6 +2,7 @@ import onnxruntime as ort
 import numpy as np
 import cv2
 from onnx_runner import load_model
+from time import time
 
 # 1. Load O-Net model
 onnx_model_path = "onet.onnx"
@@ -40,9 +41,12 @@ def infer(img: np.ndarray, bboxes: np.ndarray) -> np.ndarray:
     input_data = input_data.astype(np.float32)
     # Load model
     onet = load_model(onnx_model_path)
-    
+    # Get current time
+    start_time = time()
     # inference
+
     out = onet(input_data)
+
     out0 = np.transpose(out[0]) # Box regression shape (4, num_boxes)
     out1 = np.transpose(out[1]) # Landmark regression shape (10, num_boxes)
     out2 = np.transpose(out[2]) # Face classification shape (2, num_boxes)
@@ -68,6 +72,11 @@ def infer(img: np.ndarray, bboxes: np.ndarray) -> np.ndarray:
     h = total_boxes[:, 3] - total_boxes[:, 1] + 1
     points[0:5, :]  = np.tile(w, (5, 1)) * points[0:5, :]  + np.tile(total_boxes[:, 0], (5, 1)) - 1
     points[5:10, :] = np.tile(h, (5, 1)) * points[5:10, :] + np.tile(total_boxes[:, 1], (5, 1)) - 1
+    # end time
+    end_time = time()
+    # Measure elapsed time
+    elapsed_time = end_time - start_time
+    print(f"O-Net inference time: {elapsed_time*1000:.2f} ms")
 
     return total_boxes, points
   
@@ -76,14 +85,15 @@ def infer(img: np.ndarray, bboxes: np.ndarray) -> np.ndarray:
 
 
 # Load an example image (replace 'face.jpg' with your image path)
-image = cv2.imread('jalilov.jpeg')
+image = cv2.imread('naxalov.jpeg')
 
 # input_data = preprocess(image)
 # bbox,confidence
 bboxes = np.array([[ 35.23504876,  42.59786487, 205.87173931, 213.23455542,
           0.99283856]])
 # Format: [x1, y1, x2, y2, score]
-bboxes = np.array([[151.01941602, 106.47953564, 437.39440571, 352.85452533, 0.99283856]], dtype=np.float32)
+# bboxes = np.array([[151.01941602, 106.47953564, 437.39440571, 352.85452533, 0.99283856]]*50, dtype=np.float32)
+print("BBoxes:", bboxes.shape)
 
 boxes, points = infer(image, bboxes)
 print("Boxes:", boxes)
