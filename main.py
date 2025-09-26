@@ -1,5 +1,7 @@
 import onnxruntime as ort
 import numpy as np
+import cv2
+from onnx_runner import load_model
 
 # 1. Load O-Net model
 onnx_model_path = "onet.onnx"
@@ -7,16 +9,103 @@ session = ort.InferenceSession(onnx_model_path)
 
 # 2. Prepare input data
 # Example input data, replace with actual preprocessed image data
-input_data = np.random.rand(1, 48, 48,3 ).astype(np.float32)
+# input_data = np.random.rand(1, 48, 48,3 ).astype(np.float32)
 
-# 3. Run inference
-input_name = session.get_inputs()[0].name
-outputs = session.run(None, {input_name: input_data})
-print("Model outputs:", outputs)
-# 4. Process outputs
-# Example processing, replace with actual logic based on model outputs
-if len(outputs) == 3:
-    cls_prob, bbox_reg, landmark_reg = outputs
-    print("Class probabilities:", cls_prob)
-    print("Bounding box regression:", bbox_reg)
-    print("Landmark regression:", landmark_reg)
+# 2. Prepare input (example: crop face and resize to 48x48)
+def preprocess(img: np.ndarray) -> np.ndarray:
+    # Resize to 48x48
+    # img = cv2.resize(image, (48, 48))
+    # Normalize [0,1]
+    img = img.astype(np.float32) / 255.0
+    # Change HWC -> CHW
+    img = np.transpose(img, (1, 0, 2))
+    # Add batch dimension
+    img = np.expand_dims(img, axis=0)
+    return img
+
+def infer(img: np.ndarray, bboxes: np.ndarray) -> np.ndarray:
+    num_boxes = bboxes.shape[0]
+    tempimg = np.zeros((48, 48, 3, num_boxes), dtype=np.float32)
+    # Get temporary image for each bbox
+    for i, box in enumerate(bboxes):
+        x1, y1, x2, y2, conf = box
+        x1, y1, x2, y2 = int(x1), int(y1), int(x2), int(y2)
+        cropped = img[y1:y2, x1:x2]
+
+        tempimg[:, :, :, i] = cv2.resize(cropped, (48, 48))
+
+
+    tempimg = (tempimg - 127.5) * 0.00784313725
+    input_data = np.transpose(tempimg, (3, 1, 0, 2))
+    input_data = input_data.astype(np.float32)
+    # Load model
+    onet = load_model(onnx_model_path)
+    
+    # inference
+    out = onet(input_data)
+    out0 = np.transpose(out[0]) # Box regression shape (4, num_boxes)
+    out1 = np.transpose(out[1]) # Landmark regression shape (10, num_boxes)
+    out2 = np.transpose(out[2]) # Face classification shape (2, num_boxes)
+
+     # Extract face scores (probability of face class)
+    score = out2[1, :]
+    print("Scores:", score)
+    ipass = np.where(score > 0.7)  # use your O-Net threshold here
+
+    if ipass[0].size == 0:
+        return np.empty((0,)), np.empty((0,))
+
+    # Filter boxes and outputs
+    total_boxes = np.hstack([
+        bboxes[ipass[0], 0:4].copy(),
+        np.expand_dims(score[ipass].copy(), 1)
+    ])
+    points = out1[:, ipass[0]]
+    mv = out0[:, ipass[0]]
+
+    # Refine landmarks to absolute coords
+    w = total_boxes[:, 2] - total_boxes[:, 0] + 1
+    h = total_boxes[:, 3] - total_boxes[:, 1] + 1
+    points[0:5, :]  = np.tile(w, (5, 1)) * points[0:5, :]  + np.tile(total_boxes[:, 0], (5, 1)) - 1
+    points[5:10, :] = np.tile(h, (5, 1)) * points[5:10, :] + np.tile(total_boxes[:, 1], (5, 1)) - 1
+
+    return total_boxes, points
+  
+
+
+
+
+# Load an example image (replace 'face.jpg' with your image path)
+image = cv2.imread('jalilov.jpeg')
+
+# input_data = preprocess(image)
+# bbox,confidence
+bboxes = np.array([[ 35.23504876,  42.59786487, 205.87173931, 213.23455542,
+          0.99283856]])
+# Format: [x1, y1, x2, y2, score]
+bboxes = np.array([[151.01941602, 106.47953564, 437.39440571, 352.85452533, 0.99283856]], dtype=np.float32)
+
+boxes, points = infer(image, bboxes)
+print("Boxes:", boxes)
+print("Points:", points)
+# Draw results on the image
+for i, box in enumerate(boxes):
+    x1, y1, x2, y2, conf = box.astype(int)
+    cv2.rectangle(image, (x1, y1), (x2, y2), (0, 255, 0), 2)
+
+        # Extract landmarks for this face
+    # points[:, i] has 10 values: [x_le, x_re, x_n, x_lm, x_rm, y_le, y_re, y_n, y_lm, y_rm]
+    landmark = points[:, i].astype(int)
+
+    cv2.circle(image, (landmark[0], landmark[5]), 2, (0, 0, 255), -1)  # left eye
+    cv2.circle(image, (landmark[1], landmark[6]), 2, (0, 0, 255), -1)  # right eye
+    cv2.circle(image, (landmark[2], landmark[7]), 2, (0, 0, 255), -1)  # nose
+    cv2.circle(image, (landmark[3], landmark[8]), 2, (0, 0, 255), -1)  # mouth left
+    cv2.circle(image, (landmark[4], landmark[9]), 2, (0, 0, 255), -1)  # mouth right
+
+
+# Show the image with detections
+cv2.imshow('O-Net Detections', image)
+cv2.waitKey(0)
+cv2.destroyAllWindows()
+# Save the image with detections
