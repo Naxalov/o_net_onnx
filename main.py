@@ -3,6 +3,8 @@ import numpy as np
 import cv2
 from onnx_runner import load_model
 from time import time
+from ultralytics import YOLO
+
 
 # 1. Load O-Net model
 onnx_model_path = "onet.onnx"
@@ -54,7 +56,7 @@ def infer(img: np.ndarray, bboxes: np.ndarray) -> np.ndarray:
      # Extract face scores (probability of face class)
     score = out2[1, :]
     print("Scores:", score)
-    ipass = np.where(score > 0.7)  # use your O-Net threshold here
+    ipass = np.where(score > 0.3)  # use your O-Net threshold here
 
     if ipass[0].size == 0:
         return np.empty((0,)), np.empty((0,))
@@ -116,12 +118,42 @@ def draw_detections(image: np.ndarray, boxes: np.ndarray, points: np.ndarray,
 
 
 # Load an example image (replace 'face.jpg' with your image path)
-image = cv2.imread('naxalov.jpeg')
+image = cv2.imread('alutex_test_2.png')
+
+
+
+
+model=YOLO("head_detection.pt")
+results=model(image)
+
+#  Get boxes from results
+bboxes=results[0].boxes.xyxy.cpu().numpy()
+# Convert coordinates to square
+widths = bboxes[:, 2] - bboxes[:, 0]
+heights = bboxes[:, 3] - bboxes[:, 1]
+max_side = np.maximum(widths, heights)
+centers_x = (bboxes[:, 0] + bboxes[:, 2]) / 2
+centers_y = (bboxes[:, 1] + bboxes[:, 3]) / 2
+bboxes[:, 0] = centers_x - max_side / 2
+bboxes[:, 1] = centers_y - max_side / 2
+bboxes[:, 2] = centers_x + max_side / 2
+bboxes[:, 3] = centers_y + max_side / 2
+# Ensure coordinates are within image bounds
+bboxes[:, 0] = np.clip(bboxes[:, 0], 0, image.shape[1] - 1)
+bboxes[:, 1] = np.clip(bboxes[:, 1], 0, image.shape[0] - 1)
+bboxes[:, 2] = np.clip(bboxes[:, 2], 0, image.shape[1] - 1)
+bboxes[:, 3] = np.clip(bboxes[:, 3], 0, image.shape[0] - 1)
+#  Draw boxes on the image
+
+
+confes =results[0].boxes.conf.cpu().numpy()
+# Combine boxes and confidences
+bboxes = np.hstack((bboxes, confes.reshape(-1, 1)))
+print("YOLO boxes:", bboxes)
 
 # input_data = preprocess(image)
 # bbox,confidence
-bboxes = np.array([[ 35.23504876,  42.59786487, 205.87173931, 213.23455542,
-          0.99283856]])
+# bboxes = np.array([[ 35.23504876,  42.59786487, 205.87173931, 213.23455542,          0.99283856]])
 # Format: [x1, y1, x2, y2, score]
 # bboxes = np.array([[151.01941602, 106.47953564, 437.39440571, 352.85452533, 0.99283856]]*50, dtype=np.float32)
 print("BBoxes:", bboxes.shape)
