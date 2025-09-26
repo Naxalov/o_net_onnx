@@ -81,7 +81,38 @@ def infer(img: np.ndarray, bboxes: np.ndarray) -> np.ndarray:
     return total_boxes, points
   
 
+def draw_detections(image: np.ndarray, boxes: np.ndarray, points: np.ndarray,
+                    box_color=(0, 255, 0), landmark_color=(0, 0, 255)) -> np.ndarray:
+    """
+    Draw bounding boxes and landmarks on the image.
 
+    Args:
+        image (np.ndarray): Original image.
+        boxes (np.ndarray): Detected boxes (N, 5) → [x1, y1, x2, y2, conf].
+        points (np.ndarray): Landmarks (10, N).
+        box_color (tuple): Color for bounding boxes (BGR).
+        landmark_color (tuple): Color for landmarks (BGR).
+
+    Returns:
+        np.ndarray: Image with detections drawn.
+    """
+    output = image.copy()
+
+    for i, box in enumerate(boxes):
+        x1, y1, x2, y2, conf = box.astype(int)
+        cv2.rectangle(output, (x1, y1), (x2, y2), box_color, 2)
+
+        # Extract landmarks for this face
+        landmark = points[:, i].astype(int)
+
+        # Draw 5 facial landmarks
+        cv2.circle(output, (landmark[0], landmark[5]), 2, landmark_color, -1)  # left eye
+        cv2.circle(output, (landmark[1], landmark[6]), 2, landmark_color, -1)  # right eye
+        cv2.circle(output, (landmark[2], landmark[7]), 2, landmark_color, -1)  # nose
+        cv2.circle(output, (landmark[3], landmark[8]), 2, landmark_color, -1)  # mouth left
+        cv2.circle(output, (landmark[4], landmark[9]), 2, landmark_color, -1)  # mouth right
+
+    return output
 
 
 # Load an example image (replace 'face.jpg' with your image path)
@@ -96,26 +127,11 @@ bboxes = np.array([[ 35.23504876,  42.59786487, 205.87173931, 213.23455542,
 print("BBoxes:", bboxes.shape)
 
 boxes, points = infer(image, bboxes)
-print("Boxes:", boxes)
-print("Points:", points)
-# Draw results on the image
-for i, box in enumerate(boxes):
-    x1, y1, x2, y2, conf = box.astype(int)
-    cv2.rectangle(image, (x1, y1), (x2, y2), (0, 255, 0), 2)
 
-        # Extract landmarks for this face
-    # points[:, i] has 10 values: [x_le, x_re, x_n, x_lm, x_rm, y_le, y_re, y_n, y_lm, y_rm]
-    landmark = points[:, i].astype(int)
-
-    cv2.circle(image, (landmark[0], landmark[5]), 2, (0, 0, 255), -1)  # left eye
-    cv2.circle(image, (landmark[1], landmark[6]), 2, (0, 0, 255), -1)  # right eye
-    cv2.circle(image, (landmark[2], landmark[7]), 2, (0, 0, 255), -1)  # nose
-    cv2.circle(image, (landmark[3], landmark[8]), 2, (0, 0, 255), -1)  # mouth left
-    cv2.circle(image, (landmark[4], landmark[9]), 2, (0, 0, 255), -1)  # mouth right
-
-
+# Draw boxes + landmarks
+result_img = draw_detections(image, boxes, points)
 # Show the image with detections
-cv2.imshow('O-Net Detections', image)
+cv2.imshow('O-Net Detections', result_img)
 cv2.waitKey(0)
 cv2.destroyAllWindows()
 # Save the image with detections
