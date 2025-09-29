@@ -98,14 +98,17 @@ def rnet_infer(img: np.ndarray, bboxes: np.ndarray, onnx_model_path: str = "weig
 
     # Load R-Net
     rnet = load_model(onnx_model_path)
-
+    # Start time
+    start_time = time()
     # Inference
     out = rnet(input_data)
     out0 = np.transpose(out[0])  # bounding box regression
     out1 = np.transpose(out[1])  # classification scores
+    
 
     score = out1[1, :]  # face probabilities
-    ipass = np.where(score > 0.7)  # threshold for R-Net
+    print("R-Net Scores:", score)
+    ipass = np.where(score > 0)  # threshold for R-Net
 
     if ipass[0].size == 0:
         return np.empty((0, 5))
@@ -118,7 +121,11 @@ def rnet_infer(img: np.ndarray, bboxes: np.ndarray, onnx_model_path: str = "weig
 
     mv = out0[:, ipass[0]]
     total_boxes = bbreg(total_boxes.copy(), mv.T)
-
+    # End time
+    end_time = time()
+    # Measure elapsed time
+    elapsed_time = end_time - start_time
+    print(f"R-Net inference time: {elapsed_time*1000:.2f} ms")
     return total_boxes
 
 def onet_infer(img: np.ndarray, bboxes: np.ndarray) -> np.ndarray:
@@ -151,7 +158,7 @@ def onet_infer(img: np.ndarray, bboxes: np.ndarray) -> np.ndarray:
      # Extract face scores (probability of face class)
     score = out2[1, :]
     print("Scores:", score)
-    ipass = np.where(score > 0.3)  # use your O-Net threshold here
+    ipass = np.where(score > 0)  # use your O-Net threshold here
 
     if ipass[0].size == 0:
         return np.empty((0,)), np.empty((0,))
@@ -241,37 +248,38 @@ def crop_face_with_padding(image: np.ndarray, boxes: np.ndarray, padding: int = 
         return image
 
 # 3. Load an image
-image_path = "alutex_test_2.png"
+image_path = "alutex_test_1.png"
 image = cv2.imread(image_path)
 
-# 4. Detect faces using Haar Cascade
-bboxes = harr_cascade_face_detector(image)
-print("Detected boxes:", bboxes)    
-# 5. Run inference
+
+
+
+# Detect faces using YOLO
+bboxes = yolo_face_detector(image)
+head_image = draw_detections(image, bboxes, [])
+cv2.imshow("Head Detections", head_image)
+# Get start time of R-Net
+start_time = time()
+# Run R-Net to refine boxes
+bboxes = rnet_infer(image, bboxes)
+# Run O-Net to get final boxes and landmarks
 boxes, points = onet_infer(image, bboxes)
+print("Refined boxes after R-Net:", bboxes)
+# Get end time of R-Net
+
+end_time = time()
+# Measure elapsed time
+elapsed_time = end_time - start_time
+print(f"Landmark processing time: {elapsed_time*1000:.2f} ms")
+
 
 # 6. Draw detections
 output_image = draw_detections(image, boxes, points)
 
-face_crop = crop_face_with_padding(output_image, boxes, padding=300)
-# 7. Display the output
-cv2.imshow("Haar Cascade Detections", face_crop)
-
-# Detect faces using YOLO
-bboxes = yolo_face_detector(image)
-
-# Run R-Net to refine boxes
-bboxes = rnet_infer(image, bboxes)
-print("Refined boxes after R-Net:", bboxes)
+# face_crop = crop_face_with_padding(output_image, boxes, padding=300)
 
 
-# 6. Draw detections
-output_image = draw_detections(image, boxes, [])
-
-face_crop = crop_face_with_padding(output_image, boxes, padding=300)
-
-
-cv2.imshow("YOLO Detections", face_crop)
+cv2.imshow("YOLO Detections", output_image)
 cv2.waitKey(0)
 
 cv2.destroyAllWindows()
